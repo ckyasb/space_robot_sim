@@ -17,6 +17,7 @@
 │   ├── forward_kinematics.py        # 正运动学求解
 │   ├── inverse_kinematics.py        # 逆运动学求解
 │   ├── trajectory_planning.py       # 轨迹规划
+│   ├── embedded_script.py           # 可嵌入 CoppeliaSim 的辅助脚本
 │   └── main_simulation.py           # CoppeliaSim 仿真主程序
 ├── report/
 │   ├── 实验报告.md                   # 完整实验报告
@@ -30,6 +31,8 @@
 
 ### 环境配置
 
+建议使用宿主机 Anaconda Python，避免 WSL 与 Windows 侧 CoppeliaSim 的 ZMQ 连接差异：
+
 ```bash
 /mnt/c/Users/ckyasb/anaconda3/python.exe -m pip install -r requirements.txt
 ```
@@ -38,13 +41,15 @@
 
 ### 运行仿真
 
-1. 启动 CoppeliaSim 并加载 `SpaceRobot.ttt`
-2. 运行主程序：
+1. 启动 CoppeliaSim 并加载仓库根目录的 `SpaceRobot.ttt`。
+2. 确认 CoppeliaSim 的 ZMQ Remote API 服务可用。
+3. 在仓库根目录运行主程序：
 
 ```bash
-cd src
-/mnt/c/Users/ckyasb/anaconda3/python.exe main_simulation.py
+/mnt/c/Users/ckyasb/anaconda3/python.exe src/main_simulation.py
 ```
+
+程序结束时会打印三组关键状态：初始、第1步后、第2步后。若初始坐标不是 A=(0.650,0,0.235)、B=(0.350,0,0.235)，请重新加载 `SpaceRobot.ttt` 后再运行。
 
 ### 单独测试各模块
 
@@ -57,6 +62,9 @@ cd src
 
 # 轨迹规划验证
 /mnt/c/Users/ckyasb/anaconda3/python.exe src/trajectory_planning.py
+
+# 主程序语法检查
+/mnt/c/Users/ckyasb/anaconda3/python.exe -m py_compile src/main_simulation.py
 ```
 
 ## 机械臂结构
