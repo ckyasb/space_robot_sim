@@ -1,0 +1,370 @@
+% Created: 2026-07-08
+% Author: ckyasb
+% Purpose: Beamer presentation for Lab 1 space robot simulation.
+% Added summary: Summarizes requirements, D-H/equivalent kinematics, trajectory planning, simulation results, and deliverables.
+
+\documentclass[aspectratio=169,10pt]{ctexbeamer}
+
+\definecolor{positive}{HTML}{0173B2}
+\definecolor{negative}{HTML}{DE8F05}
+\definecolor{emphasis}{HTML}{029E73}
+\definecolor{neutral}{gray}{0.55}
+\newcommand{\pos}[1]{\textcolor{positive}{#1}}
+\newcommand{\con}[1]{\textcolor{negative}{#1}}
+\newcommand{\HL}[1]{\textcolor{emphasis}{#1}}
+
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{frametitle}{fg=black,bg=white}
+\setbeamercolor{title}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=positive}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{frametitle}{%
+  \vspace{4pt}\insertframetitle\par\vspace{2pt}%
+  {\color{neutral}\rule{\textwidth}{0.35pt}}\vspace{2pt}
+}
+
+\usepackage{amsmath,amssymb,booktabs,mathtools}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\title{中国空间站机械臂运动仿真}
+\subtitle{实验1：两步尺蠖式行走与可视化验证}
+\author{}
+\institute{机器人与智能系统综合实践}
+\date{2026年7月}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{控制问题分解与完成项}
+  \vspace{4pt}
+  \begin{center}
+    \begin{tabular}{lll}
+      \toprule
+      控制环节 & 本项目处理 & 关键输出 \\
+      \midrule
+      对象建模 & 7关节串联臂，A/B端交替固定 & D-H/等效连杆参数 \\
+      运动学求解 & $q\rightarrow T_e^0$，目标位姿 $\rightarrow q$ & FK/IK 结果 \\
+      约束规划 & 出孔、避障、孔上方对准、法向入孔 & 多 waypoint 序列 \\
+      轨迹生成 & 五次 Hermite，内部点连续通过 & $q(t)$ 连续轨迹 \\
+      仿真控制 & ZMQ 同步步进，关节位置指令 & CoppeliaSim 动画 \\
+      结果验证 & 坐标、姿态、碰撞检查 & 两步行走完成 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{4pt}
+  \begin{center}
+    \HL{思路：先建立运动学模型，再规划满足约束的关节空间轨迹。}
+  \end{center}
+\end{frame}
+
+\begin{frame}{控制实现流程}
+  \vspace{4pt}
+  \begin{center}
+  \begin{tikzpicture}[
+      node distance=1.0cm,
+      box/.style={draw=black!55, rounded corners=2pt, align=center,
+                  minimum width=2.5cm, minimum height=0.86cm, fill=white},
+      arr/.style={-Latex, thick, color=positive}
+    ]
+    \node[box] (scene) {场景文件\\ \texttt{SpaceRobot.ttt}};
+    \node[box, right=of scene] (model) {D-H/等效参数\\ FK/IK建模};
+    \node[box, right=of model] (traj) {约束waypoint\\ Hermite轨迹};
+    \node[box, right=of traj] (sim) {同步步进\\ 关节位置控制};
+    \node[box, below=0.85cm of traj] (report) {坐标/姿态/碰撞\\ 结果验证};
+    \draw[arr] (scene) -- (model);
+    \draw[arr] (model) -- (traj);
+    \draw[arr] (traj) -- (sim);
+    \draw[arr] (traj) -- (report);
+    \draw[arr] (sim) |- (report);
+  \end{tikzpicture}
+  \end{center}
+  \vspace{6pt}
+  \begin{center}
+    \small 控制变量：$q=[\theta_1,\ldots,\theta_7]^T$；验证输出：端点坐标、端部方向和碰撞状态。
+  \end{center}
+\end{frame}
+
+\begin{frame}{D-H/等效运动学建模}
+  \vspace{4pt}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    {\small
+    \begin{center}
+      \begin{tabular}{ll}
+        \toprule
+        建模假设 & 取值 \\
+        \midrule
+        关节数 & 7个旋转关节 \\
+        关节轴 & 固定端局部 $Y$ 方向 \\
+        运动平面 & 固定端局部 $X$-$Z$ 平面 \\
+        支撑方式 & A/B两端交替固定 \\
+        FK形式 & $Rot_Y(\theta_i)Trans(dx_i,0,dz_i)$ \\
+        \bottomrule
+      \end{tabular}
+    \end{center}
+    \vspace{2pt}
+    \[
+      T_i^{i-1}=Rot_Y(\theta_i)Trans(dx_i,0,dz_i)
+    \]
+    }
+    \column{0.41\textwidth}
+    {\small
+    \begin{center}
+      \begin{tabular}{crr}
+        \toprule
+        $i$ & $dx_i$ [m] & $dz_i$ [m] \\
+        \midrule
+        1 & 0.000 & 0.035 \\
+        2 & 0.000 & 0.050 \\
+        3 & -0.050 & 0.000 \\
+        4 & -0.100 & 0.400 \\
+        5 & -0.100 & -0.400 \\
+        6 & -0.050 & 0.000 \\
+        7 & 0.000 & -0.050 \\
+        $e$ & 0.000 & -0.035 \\
+        \bottomrule
+      \end{tabular}
+    \end{center}
+    }
+  \end{columns}
+  \vspace{2pt}
+  \begin{center}
+    \small 完整坐标系和参数表见 \texttt{report/dh\_parameters.md}；仿真实现采用与该 D-H 建模等价的平面链形式。
+  \end{center}
+\end{frame}
+
+\begin{frame}{运动学求解与零位校验}
+  \vspace{4pt}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{正运动学}
+    \[
+      T_e^0=\prod_{i=1}^{7}
+      \left[Rot_Y(\theta_i)\,Trans(dx_i,0,dz_i)\right]
+    \]
+    \[
+      \sum dx_i=-0.300,\quad
+      \sum dz_i=0
+    \]
+    \begin{itemize}
+      \item 零位：$T_e^0(0)$ 的位置为 $(-0.300,0,0)$
+      \item 与场景 $R\_Base-L\_Base$ 差值一致
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{逆运动学}
+    \[
+      \theta_1=\theta_7,\quad
+      \theta_2=\theta_6,\quad
+      \theta_3=\theta_5
+    \]
+    \[
+      \min_{\theta}
+      \lVert FK(\theta)-p_{target}\rVert^2+\lambda\lVert\theta\rVert^2
+    \]
+    \begin{itemize}
+      \item 对称性：7变量先降为4变量
+      \item L-BFGS-B修正非对称目标
+      \item 目标包含位置和端部方向约束
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{两步目标节点}
+  \vspace{4pt}
+  \begin{center}
+    \begin{tabular}{lccc}
+      \toprule
+      状态 & A坐标 [m] & B坐标 [m] & 约束 \\
+      \midrule
+      初始 &
+      $(0.650,0,0.235)$ &
+      $(0.350,0,0.235)$ &
+      $A$--$B=300$ mm \\
+      第1步后 &
+      $(-0.250,0,0.235)$ &
+      $(0.350,0,0.235)$ &
+      $B-A=(600,0,0)$ mm \\
+      第2步后 &
+      $(-0.250,0,0.235)$ &
+      $(-0.650,0.1325,0.100)$ &
+      $B$轴指向 $+Y$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{6pt}
+  \begin{center}
+  \begin{tikzpicture}[scale=0.95, every node/.style={font=\small}]
+    \draw[->, neutral] (-0.2,0) -- (5.6,0) node[right] {$-X$ 右向};
+    \draw[->, neutral] (0,-0.15) -- (0,1.6) node[above] {$+Y$ 外侧};
+    \fill[positive] (0.4,0) circle (2pt) node[below] {A0};
+    \fill[positive] (1.3,0) circle (2pt) node[below] {B0};
+    \fill[emphasis] (3.1,0) circle (2pt) node[below] {A1};
+    \fill[emphasis] (4.3,0.85) circle (2pt) node[above] {B2};
+    \draw[thick, positive, -Latex] (0.4,0.1) -- (3.1,0.1)
+      node[midway, above] {第1步：A移动};
+    \draw[thick, emphasis, -Latex] (1.3,0.2) -- (4.3,0.78)
+      node[midway, above, sloped] {第2步：B移动};
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}{轨迹规划：连续通过 waypoint}
+  \vspace{4pt}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \[
+      \theta(\tau)=\theta_0+v_0T\tau+c_3\tau^3+c_4\tau^4+c_5\tau^5
+    \]
+    \[
+      \begin{aligned}
+      c_3&=10\Delta\theta-6v_0T-4v_1T\\
+      c_4&=-15\Delta\theta+8v_0T+7v_1T\\
+      c_5&=6\Delta\theta-3v_0T-3v_1T
+      \end{aligned}
+    \]
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item 起点/终点：速度为0
+      \item 内部 waypoint：差分估计通过速度
+      \item 平滑系数：0.55，抑制过冲
+      \item 循环关节：选择短角度展开
+    \end{itemize}
+  \end{columns}
+  \vspace{4pt}
+  \begin{center}
+    \HL{效果：不在每个中间点停顿，动作更连贯。}
+  \end{center}
+\end{frame}
+
+\begin{frame}{约束处理：避障与对孔}
+  \vspace{2pt}
+  \begin{center}
+  \begin{tikzpicture}[
+      node distance=0.45cm,
+      stepbox/.style={draw=black!55, rounded corners=2pt, align=center,
+                      minimum width=2.05cm, minimum height=0.68cm, fill=white},
+      arr/.style={-Latex, thick, color=positive}
+    ]
+    \node[stepbox] (s10) {第1步\\初始孔};
+    \node[stepbox, right=of s10] (s11) {抬出};
+    \node[stepbox, right=of s11] (s12) {低幅避让};
+    \node[stepbox, right=of s12] (s13) {孔上方};
+    \node[stepbox, right=of s13] (s14) {下落};
+    \draw[arr] (s10)--(s11);
+    \draw[arr] (s11)--(s12);
+    \draw[arr] (s12)--(s13);
+    \draw[arr] (s13)--(s14);
+
+    \node[stepbox, below=1.0cm of s10] (s20) {第2步\\顶部孔};
+    \node[stepbox, right=of s20] (s21) {抬出};
+    \node[stepbox, right=of s21] (s22) {外侧低位};
+    \node[stepbox, right=of s22] (s23) {侧面转向};
+    \node[stepbox, right=of s23] (s24) {法向靠孔};
+    \draw[arr] (s20)--(s21);
+    \draw[arr] (s21)--(s22);
+    \draw[arr] (s22)--(s23);
+    \draw[arr] (s23)--(s24);
+  \end{tikzpicture}
+  \end{center}
+  \vspace{2pt}
+  \begin{center}
+    \small 出孔/入孔允许端部接触；中段平移和转向要求无穿模。
+  \end{center}
+\end{frame}
+
+\begin{frame}{CoppeliaSim 控制实现}
+  \vspace{4pt}
+  \begin{center}
+    \begin{tabular}{lll}
+      \toprule
+      层级 & 关键接口 & 作用 \\
+      \midrule
+      Python & ZMQ Remote API & 连接 CoppeliaSim \\
+      轨迹执行 & \texttt{setJointPosition} & 逐帧设置7个关节角 \\
+      固定端保持 & \texttt{setObjectMatrix} & 保持支撑端世界位姿 \\
+      吸合切换 & \texttt{setObjectParent} & 模拟电磁铁固定到空间站 \\
+      仿真同步 & \texttt{client.step()} & 步进推进动画 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{6pt}
+  \begin{center}
+    \begin{tikzpicture}[
+      box/.style={draw=black!55, rounded corners=2pt, align=center,
+                  minimum width=2.65cm, minimum height=0.72cm},
+      arr/.style={-Latex, thick, color=positive}
+    ]
+      \node[box] (py) {Python};
+      \node[box, right=0.9cm of py] (api) {ZMQ API};
+      \node[box, right=0.9cm of api] (sim) {CoppeliaSim};
+      \node[box, right=0.9cm of sim] (scene) {SpaceRobot.ttt};
+      \draw[arr] (py)--(api);
+      \draw[arr] (api)--(sim);
+      \draw[arr] (sim)--(scene);
+    \end{tikzpicture}
+  \end{center}
+  \vspace{2pt}
+  \begin{center}
+    \small 本实验采用关节位置轨迹跟踪；动力学控制不作为课程仿真重点。
+  \end{center}
+\end{frame}
+
+\begin{frame}{仿真结果与验证}
+  \vspace{4pt}
+  \begin{center}
+    \begin{tabular}{lccc}
+      \toprule
+      指标 & 初始 & 第1步后 & 第2步后 \\
+      \midrule
+      A坐标 [m] & $(0.650,0,0.235)$ & $(-0.250,0,0.235)$ & $(-0.250,0,0.235)$ \\
+      B坐标 [m] & $(0.350,0,0.235)$ & $(0.350,0,0.235)$ & $(-0.650,0.132,0.100)$ \\
+      B-A [mm] & $(-300,0,0)$ & $(600,0,0)$ & $(-400,132,-135)$ \\
+      端部方向 & 初始 & A轴 $+Z$ & B轴 $+Y$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{6pt}
+  \begin{itemize}
+    \item 第一步中段：低幅避让、孔上方对准，碰撞检测为0
+    \item 第二步中段：外侧低位平移和侧面转向，碰撞检测为0
+    \item 主程序输出坐标与目标节点一致
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{仿真视频}
+  \vspace{2pt}
+  \begin{center}
+    \href{run:media/simulation_demo.mp4}{%
+      \begin{tikzpicture}
+        \draw[rounded corners=4pt, line width=0.8pt, draw=black!60, fill=black!4]
+          (0,0) rectangle (10.2,5.6);
+        \fill[positive] (4.85,2.8) -- (4.85,3.7) -- (5.65,3.25) -- cycle;
+        \node[font=\Large\bfseries] at (5.1,2.3) {点击播放仿真视频};
+        \node[font=\small, text=neutral] at (5.1,1.65)
+          {\texttt{slides/media/simulation\_demo.mp4}};
+      \end{tikzpicture}
+    }
+  \end{center}
+\end{frame}
+
+\begin{frame}{Thank You}
+  \begin{center}
+    \Huge 谢谢
+
+    \vspace{14pt}
+    \large 欢迎提问
+  \end{center}
+\end{frame}
+
+\end{document}
