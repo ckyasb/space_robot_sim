@@ -87,15 +87,28 @@ STEP1_LIFT_Q = np.array(
     dtype=float,
 )
 
-STEP1_ABOVE_Q = np.array(
+STEP1_CLEAR_Q = np.array(
     [
-        0.4239596224,
-        1.9401235348,
-        -1.8135241428,
-        1.4520788268,
-        -0.3614494729,
-        -1.9401224921,
-        -0.4239553480,
+        -1.0471699578,
+        1.5700700135,
+        0.0004451735,
+        -0.0000919806,
+        -0.0006033222,
+        -0.2682070378,
+        1.5706157418,
+    ],
+    dtype=float,
+)
+
+STEP1_PRE_DOCK_Q = np.array(
+    [
+        -2.0877386355,
+        0.0569417703,
+        0.8154474644,
+        -1.4292495968,
+        -0.6134388017,
+        -0.0572452521,
+        2.0876850013,
     ],
     dtype=float,
 )
@@ -115,52 +128,52 @@ STEP2_TARGET_Q = np.array(
 
 STEP2_LIFT_Q = np.array(
     [
-        -2.0782819009,
-        -0.0864798745,
-        0.5664501657,
-        -1.4520801217,
-        -0.8856298259,
-        0.0864798265,
-        2.0782819202,
+        -2.0909241899,
+        -0.0411728053,
+        0.6386526267,
+        -1.4218082146,
+        -0.7831554897,
+        0.0411727668,
+        2.0909241970,
     ],
     dtype=float,
 )
 
 STEP2_OUTWARD_TOP_Q = np.array(
     [
-        -1.6013560728,
-        -0.0097950383,
-        0.5851182883,
-        -1.7677705834,
-        -1.1826520216,
-        0.0097949746,
-        1.6013563140,
+        -1.6038935364,
+        -0.0060841633,
+        0.7523376042,
+        -1.6675094131,
+        -0.9151715698,
+        0.0060840194,
+        1.6038939708,
     ],
     dtype=float,
 )
 
 STEP2_RIGHT_TOP_Q = np.array(
     [
-        -1.4508444345,
-        -0.2703422259,
-        -0.2691503529,
-        -0.5375137984,
-        -0.8066645888,
-        0.2703423467,
-        1.4508443930,
+        -1.6924660599,
+        -0.1205940123,
+        0.0238720434,
+        -0.2904163729,
+        -0.2665453163,
+        0.1205950536,
+        1.6924658625,
     ],
     dtype=float,
 )
 
 STEP2_OUTSIDE_HIGH_Q = np.array(
     [
-        -2.4370372125,
-        0.1822978144,
-        0.5672435183,
-        0.5475120782,
-        1.7201604434,
-        0.3280639356,
-        2.4840308210,
+        -1.3756763695,
+        0.1095042002,
+        -0.0502118672,
+        -0.5767831254,
+        -0.8012719519,
+        0.6589125575,
+        1.3245641508,
     ],
     dtype=float,
 )
@@ -191,8 +204,9 @@ STEP2_SIDE_APPROACH_Q = np.array(
     dtype=float,
 )
 
-STEP1_PHASE_FRAMES = (80, 180, 80)
+STEP1_PHASE_FRAMES = (80, 90, 90, 80)
 STEP2_PHASE_FRAMES = (80, 100, 160, 80, 120, 80, 80)
+WAYPOINT_VELOCITY_BLEND = 0.55
 HOLD_FRAMES = 20
 FRAME_SLEEP = 0.006
 
@@ -243,11 +257,45 @@ def rotation_z(angle):
     )
 
 
-def quintic_samples(start, end, frames):
-    """Generate smooth samples with zero velocity and acceleration at both ends."""
+def estimate_waypoint_velocities(waypoints, phase_frames):
+    """Estimate internal waypoint velocities so the arm does not pause at every point."""
+    velocities = [np.zeros_like(waypoints[0])]
+    durations = np.array([max(frames - 1, 1) for frames in phase_frames], dtype=float)
+
+    for index in range(1, len(waypoints) - 1):
+        previous_duration = durations[index - 1]
+        next_duration = durations[index]
+        velocity = (waypoints[index + 1] - waypoints[index - 1]) / (
+            previous_duration + next_duration
+        )
+        velocities.append(WAYPOINT_VELOCITY_BLEND * velocity)
+
+    velocities.append(np.zeros_like(waypoints[-1]))
+    return velocities
+
+
+def quintic_hermite_samples(start, end, start_velocity, end_velocity, frames):
+    """Generate a quintic segment with matched endpoint velocities and zero acceleration."""
+    duration = max(frames - 1, 1)
+    start_slope = start_velocity * duration
+    end_slope = end_velocity * duration
+    delta = end - start
+
+    c3 = 10.0 * delta - 6.0 * start_slope - 4.0 * end_slope
+    c4 = -15.0 * delta + 8.0 * start_slope + 7.0 * end_slope
+    c5 = 6.0 * delta - 3.0 * start_slope - 3.0 * end_slope
+
     tau = np.linspace(0.0, 1.0, frames)
-    blend = 10.0 * tau**3 - 15.0 * tau**4 + 6.0 * tau**5
-    return np.array([start + (end - start) * value for value in blend])
+    return np.array(
+        [
+            start
+            + start_slope * value
+            + c3 * value**3
+            + c4 * value**4
+            + c5 * value**5
+            for value in tau
+        ]
+    )
 
 
 def unwrap_joint_waypoints(waypoints):
@@ -261,16 +309,19 @@ def unwrap_joint_waypoints(waypoints):
 
 
 def quintic_waypoint_samples(waypoints, phase_frames):
-    """Generate exact smooth phases through all waypoint joint configurations."""
+    """Generate smooth phases through all waypoints without stopping internally."""
     if len(waypoints) != len(phase_frames) + 1:
         raise ValueError("phase_frames must have one fewer item than waypoints")
 
     waypoints = unwrap_joint_waypoints(waypoints)
+    velocities = estimate_waypoint_velocities(waypoints, phase_frames)
     samples = []
-    for index, (start, end, frames) in enumerate(
-        zip(waypoints[:-1], waypoints[1:], phase_frames)
+    for index, (start, end, start_velocity, end_velocity, frames) in enumerate(
+        zip(waypoints[:-1], waypoints[1:], velocities[:-1], velocities[1:], phase_frames)
     ):
-        phase = quintic_samples(start, end, frames)
+        phase = quintic_hermite_samples(
+            start, end, start_velocity, end_velocity, frames
+        )
         if index > 0:
             phase = phase[1:]
         samples.extend(phase)
@@ -425,9 +476,9 @@ def main():
             f"B2=({expected_b2[0]:.3f}, {expected_b2[1]:.3f}, {expected_b2[2]:.3f})"
         )
 
-        print("[Step 1] B fixed, A lifts out, translates above, and docks to position 1")
+        print("[Step 1] B fixed, A lifts out, clears the station, aligns above the hole, and docks")
         step1_samples = quintic_waypoint_samples(
-            [zero_q, STEP1_LIFT_Q, STEP1_ABOVE_Q, STEP1_TARGET_Q],
+            [zero_q, STEP1_LIFT_Q, STEP1_CLEAR_Q, STEP1_PRE_DOCK_Q, STEP1_TARGET_Q],
             STEP1_PHASE_FRAMES,
         )
         a1_matrix = play_joint_samples_with_fixed_b(
