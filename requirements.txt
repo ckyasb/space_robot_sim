@@ -1,0 +1,8 @@
+# Created: 2026-07-07
+# Author: ckyasb
+# Purpose: Python dependencies for the CoppeliaSim space-arm simulation.
+# Added summary: Lists the direct runtime dependencies needed for a fresh setup.
+
+coppeliasim-zmqremoteapi-client
+numpy
+scipy

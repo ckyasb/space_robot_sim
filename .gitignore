@@ -1,0 +1,16 @@
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Virtual environments and local environment files
+.venv/
+venv/
+.env
+.env.*
+
+# Editor and OS metadata
+.DS_Store
+Thumbs.db
+
+# Office temporary lock files
+~$*
